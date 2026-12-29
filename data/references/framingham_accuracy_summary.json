@@ -1,0 +1,105 @@
+{
+  "status": "complete",
+  "f_star": 0.13146232747272807,
+  "best_vector": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    1,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+  ],
+  "best_features": [
+    "BPMeds"
+  ],
+  "best_terms": {
+    "cv_score": 0.8481720906590899,
+    "parsimony": 0.06666666666666667,
+    "redundancy": 0.0
+  },
+  "n_optimal_ties": 3,
+  "total_possible_subsets": 32767,
+  "total_evaluated_subsets": 32767,
+  "holdout": {
+    "accuracy": 0.847877358490566,
+    "f1_macro": 0.4588385449904276
+  },
+  "holdout_majority_accuracy": 0.847877358490566,
+  "optimization_majority_accuracy": 0.8481721698113207,
+  "execution_seconds": 401.0,
+  "jobs": 4,
+  "config": {
+    "dataset": "framingham",
+    "target": "TenYearCHD",
+    "n_features": 15,
+    "feature_names": [
+      "male",
+      "age",
+      "education",
+      "currentSmoker",
+      "cigsPerDay",
+      "BPMeds",
+      "prevalentStroke",
+      "prevalentHyp",
+      "diabetes",
+      "totChol",
+      "sysBP",
+      "diaBP",
+      "BMI",
+      "heartRate",
+      "glucose"
+    ],
+    "source_sha256": "2c0e57dc0361b420becf1facec0a054af06c420eae0ae2faf0fdc8591fadb018",
+    "split_seed": 42,
+    "test_size": 0.2,
+    "split_fingerprint": "2c33a6651f61d9087497c7087bf16a82efb201d3a4b0f3f5c83d8c00193587c5",
+    "alpha": 0.8,
+    "beta": 0.15,
+    "gamma": 0.05,
+    "metric": "accuracy",
+    "n_splits": 5,
+    "n_neighbors": 5,
+    "seed": 42,
+    "classifier": "KNeighborsClassifier",
+    "classifier_params": {
+      "algorithm": "kd_tree",
+      "leaf_size": 30,
+      "metric": "minkowski",
+      "metric_params": null,
+      "n_jobs": null,
+      "n_neighbors": 5,
+      "p": 2,
+      "weights": "uniform"
+    }
+  },
+  "versions": {
+    "python": "3.13.18",
+    "numpy": "2.5.3",
+    "pandas": "3.0.5",
+    "scikit-learn": "1.10.0"
+  },
+  "compared_solutions": [
+    {
+      "features": [
+        "age",
+        "male",
+        "glucose",
+        "prevalentStroke"
+      ],
+      "cost": 0.177362582822109,
+      "cv_score": 0.8307779530022025,
+      "redundancy": 0.03969890447741904,
+      "gap_percent": 34.91513974518896,
+      "rank": 635
+    }
+  ]
+}
