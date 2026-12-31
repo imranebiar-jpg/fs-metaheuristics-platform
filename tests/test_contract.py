@@ -17,8 +17,7 @@ from tests.conftest import make_problem
 BUDGET = 40
 # Défauts connus de modules d'autres membres. Retirer la ligne une fois corrigé.
 KNOWN_ISSUES = {
-    "sa": "sa.py (M4) : rng.random(0.0, 1.0) lève TypeError ; history et "
-          "selected_features ne sont pas remplis",
+    
 }
 
 

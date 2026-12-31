@@ -6,3 +6,6 @@ pulp
 streamlit
 plotly
 pytest
+matplotlib
+networkx
+streamlit
