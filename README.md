@@ -55,7 +55,8 @@ python -m pip install -r requirements.txt
 
 ```bash
 python -m pytest                           # lancer les tests
-python -m src.benchmark                    # campagne expérimentale
+python -m src.benchmark --pilote           # essai rapide : Framingham, 3 graines
+python -m src.benchmark                    # campagne expérimentale complète
 python -m streamlit run app/dashboard.py   # tableau de bord
 ```
 
@@ -76,7 +77,7 @@ Le paramètre `seed` garantit la reproductibilité : une même graine donne exac
 
 ## Protocole expérimental
 
-- Jeux de données : Wine (n = 13), Breast Cancer (n = 30), Ionosphere ou Sonar (n = 34 à 60).
+- Jeux de données : Framingham (n = 15), Cervical S-B (n = 28) et Cervical S-A (n = 32). Voir `data/README.md`.
 - 10 exécutions indépendantes par métaheuristique, avec graines fixées (`seed`).
 - Même budget d'évaluations et mêmes partitions de validation croisée pour tous les algorithmes.
 - Mesures : qualité (fmin, moyenne, écart-type, Gap %), parcimonie, précision sur test (hold-out 20 %), temps de calcul et vitesse de convergence.

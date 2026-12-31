@@ -6,12 +6,14 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from src.benchmark import evals_to_99, gap_percent, main, run_campaign, run_once, summarize
+from src.benchmark import (evals_to_99, gap_percent, load_references, main, run_campaign,
+                           run_once, summarize)
 
 
 class FakeProblem:
     """f(x) = 0,1 + distance à une cible connue ; minimum exact f* = 0,1."""
     n = 8
+    feature_names = list("abcdefgh")
     target = np.array([1, 0, 1, 0, 0, 1, 0, 0])
 
     def evaluate(self, x):
@@ -59,7 +61,7 @@ def test_same_budget_for_all():
     assert (b["status"], b["evaluations"]) == ("budget", 50)
     assert b["best_fitness"] == pytest.approx(0.1)
     assert b["best_solution"] == FakeProblem.target.tolist()
-    assert b["n_selected"] == 3 and b["holdout_score"] == 0.9
+    assert b["n_selected"] == 3 and b["features"] == "a, c, f" and b["holdout_score"] == 0.9
 
 
 def test_false_fitness_and_empty_history_are_reported():
@@ -67,7 +69,7 @@ def test_false_fitness_and_empty_history_are_reported():
     row = run_once(lambda p, seed, **k: (p.evaluate(x), result(x, -5.0, [], 1))[1],
                    FakeProblem(), 0, 10)
     assert row["best_fitness"] == pytest.approx(0.1)
-    assert "history" in row["message"] and "annoncé -5.0" in row["message"]
+    assert "history" in row["message"] and "best_fitness" in row["message"]
 
 
 def test_campaign_files_and_measures(tmp_path):
@@ -118,9 +120,29 @@ def test_reference_above_f_min_warns():
         summarize(runs, {"i": 99.0})
 
 
-def test_command_line_without_load_problem(monkeypatch, capsys):
-    monkeypatch.delattr("src.problem.load_problem", raising=False)
+def test_references_follow_the_metric():
+    accuracy, f1 = (load_references(["framingham", "cervical_sb"], m)
+                    for m in ("accuracy", "f1_macro"))
+    assert list(accuracy) == list(f1) == ["framingham"]
+    assert accuracy["framingham"] < f1["framingham"]
+
+
+def test_command_line_without_data(monkeypatch, tmp_path, capsys):
+    monkeypatch.setenv("FS_DATA_DIR", str(tmp_path))
     with pytest.raises(SystemExit) as e:
-        main(["--pilote"])
-    assert e.value.code == 1
-    assert "load_problem" in capsys.readouterr().err
+        main(["--pilote", "--out", str(tmp_path / "out")])
+    assert e.value.code == 1 and not (tmp_path / "out").exists()
+    assert "framingham_heart_study.csv" in capsys.readouterr().err
+
+
+@pytest.mark.filterwarnings("ignore:.*sous f")
+def test_pilot_with_tabu(data_dir, tmp_path):
+    """Chaîne complète avec le vrai noyau et le Tabou, sur des données synthétiques."""
+    out = tmp_path / "pilote"
+    main(["--pilote", "--algos", "tabu", "--budget", "40", "--metric", "f1_macro",
+          "--out", str(out)])
+    runs = pd.read_csv(out / "runs.csv")
+    assert list(runs["seed"]) == [0, 1, 2]
+    assert (runs["status"] == "ok").all() and runs["message"].isna().all()
+    assert (runs["evaluations"] == 40).all() and (runs["unique_evaluations"] <= 40).all()
+    assert json.loads((out / "config.json").read_text(encoding="utf-8"))["metric"] == "f1_macro"
