@@ -2,9 +2,9 @@ import time
 from collections import deque
 
 import numpy as np
+from src.constructive import greedy_forward, random_controlled
 
-
-def solve(problem, max_evals=500, seed=0, tabu_size=None, stagnation=None):
+def solve(problem, max_evals=500, seed=0, tabu_size=None, init="greedy",stagnation=None):
     t0 = time.perf_counter()
     rng = np.random.default_rng(seed)
     n = problem.n
@@ -27,11 +27,14 @@ def solve(problem, max_evals=500, seed=0, tabu_size=None, stagnation=None):
         history.append(best_f)
         return f
 
-    # 1. the starting solution(avant heuristique constructive)
-    x = (rng.random(n) < 0.3).astype(int)
-    if x.sum() == 0:
-        x[rng.integers(n)] = 1
-    evaluate(x)
+    # 1.( heuristique constructive)
+    if init == "greedy":
+        x = greedy_forward(problem, evaluate=evaluate, max_evals=max_evals).astype(int)
+    elif init == "random":
+        x = random_controlled(problem, rng).astype(int)
+        evaluate(x)
+    else:
+        raise ValueError(f"init doit valoir 'greedy' ou 'random', pas {init!r}.")
 
     # 2. Liste tabou : mémoire à court terme 
     tabu = deque(maxlen=L)       # les plus anciens sortent automatiquement
@@ -71,5 +74,3 @@ def solve(problem, max_evals=500, seed=0, tabu_size=None, stagnation=None):
         "evaluations": evals,
         "exec_time": time.perf_counter() - t0,  #execution time in s 
     }
-
-#skeleton is here waiting for problem.py to be implemented so that I can test the tabu search algorithm
