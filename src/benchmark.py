@@ -4,19 +4,15 @@ Utilisation depuis la racine du dépôt :
 
     python -m src.benchmark --pilote     # plus petite instance, 3 graines (F3)
     python -m src.benchmark              # toutes les instances, 10 graines (F4)
+    python -m src.benchmark --pilote --metric f1_macro
 
-Ce que le benchmark attend des autres modules
----------------------------------------------
-- Solveurs (M3 à M6) : `solve(problem, seed, **params)` et les 6 clés du README.
-  Le budget commun leur est transmis dans le paramètre `max_evals`.
-- `src/problem.py` (M1) :
-    * `load_problem(nom)` retourne un problème neuf (cache vide), avec toujours
-      les mêmes folds et le même hold-out pour un nom donné ;
-    * `problem.evaluate(x)` retourne f(x) ;
-    * `problem.holdout_score(x)` retourne la précision sur le hold-out 20 %
-      (tant que la méthode n'existe pas, la colonne reste vide).
-- Référence f* (M1e) : minimum exhaustif de f(x), et non l'optimum du PLNE, qui
-  porte sur l'objectif linéarisé. Fichier JSON : {"wine": 0.123, ...}.
+Les CSV doivent être dans data/ (voir data/README.md).
+
+- Les solveurs suivent le contrat du README, vérifié par `src/contract.py`. Le
+  budget commun leur est transmis dans le paramètre `max_evals`.
+- La référence f* du Gap est le minimum exhaustif de f(x) (M1e), et non l'optimum
+  du PLNE, qui porte sur un autre objectif. Elle dépend de la métrique : par défaut,
+  on lit data/references/<instance>_<métrique>_fstar.json quand il existe.
 """
 
 import argparse
@@ -30,12 +26,15 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-ALGORITHMS = ("tabu", "sa", "vns", "ga")
-INSTANCES = ("wine", "breast_cancer", "sonar")  # de la plus petite à la plus grande
-RESULTS_DIR = Path(__file__).resolve().parent.parent / "results"
+from src.contract import contract_violations, normalize_result
+from src.problem import load_problem
 
-CONTRACT_KEYS = ("best_solution", "best_fitness", "selected_features",
-                 "history", "evaluations", "exec_time")
+ALGORITHMS = ("tabu", "sa", "vns", "ga")
+INSTANCES = ("framingham", "cervical_sb", "cervical_sa")  # de la plus petite à la plus grande
+METRICS = ("accuracy", "f1_macro")
+ROOT = Path(__file__).resolve().parent.parent
+RESULTS_DIR = ROOT / "results"
+REFERENCES_DIR = ROOT / "data" / "references"
 
 
 # --------------------------------------------------------------------------
@@ -96,8 +95,10 @@ def run_once(solve, problem, seed, budget, params=None):
     row = {
         "status": status, "best_fitness": np.nan, "n_selected": np.nan,
         "holdout_score": np.nan, "cpu_time": cpu, "wall_time": wall,
-        "evaluations": len(counted.trace), "evals_to_99": np.nan,
-        "best_solution": None, "trace": counted.trace,
+        "evaluations": len(counted.trace),
+        # Calculs réels de f(x), sans les solutions déjà en cache.
+        "unique_evaluations": getattr(problem, "unique_evaluations", np.nan),
+        "evals_to_99": np.nan, "features": "", "best_solution": None, "trace": counted.trace,
     }
 
     if status != "error":
@@ -105,33 +106,27 @@ def run_once(solve, problem, seed, budget, params=None):
             if status == "budget":
                 x, f = counted.best_x, counted.trace[-1]
             else:
-                notes += _contract_problems(result)
+                result = normalize_result(result, problem)
+                notes += contract_violations(result, problem)
                 x = np.asarray(result["best_solution"], dtype=int)
                 # La valeur retenue est recalculée, pas celle que le solveur annonce.
                 f = float(problem.evaluate(x))
-                if not np.isclose(f, result["best_fitness"]):
-                    notes.append(f"best_fitness annoncé {result['best_fitness']}, recalculé {f}")
             row.update(best_fitness=f, n_selected=int(x.sum()), best_solution=x.tolist(),
-                       evals_to_99=evals_to_99(counted.trace))
+                       evals_to_99=evals_to_99(counted.trace),
+                       features=", ".join(problem.feature_names[j] for j in np.flatnonzero(x)))
             if hasattr(problem, "holdout_score"):
                 row["holdout_score"] = float(problem.holdout_score(x))
         except Exception as e:
             row.update(status="error", best_fitness=np.nan, n_selected=np.nan,
-                       evals_to_99=np.nan, best_solution=None)
+                       evals_to_99=np.nan, features="", best_solution=None)
             notes.append(f"résultat inexploitable, {type(e).__name__}: {e}")
 
     row["message"] = " ; ".join(notes)
     return row
 
 
-def _contract_problems(result):
-    empty = [k for k in CONTRACT_KEYS
-             if result.get(k) is None or (k == "history" and len(result[k]) == 0)]
-    return [f"contrat : {', '.join(empty)} non rempli"] if empty else []
-
-
 def run_campaign(solvers, instances, seeds, budget, params=None, references=None,
-                 out_dir=None):
+                 out_dir=None, settings=None):
     """Exécute la campagne et enregistre les résultats.
 
     solvers    : {nom: fonction solve}
@@ -144,6 +139,7 @@ def run_campaign(solvers, instances, seeds, budget, params=None, references=None
     params     : {nom du solveur: hyperparamètres}, facultatif
     references : {nom de l'instance: f*}, facultatif
     out_dir    : dossier à créer (par défaut results/<date et heure>)
+    settings   : autres réglages à noter dans config.json, par exemple la métrique
 
     Fichiers écrits :
       config.json   paramètres de la campagne
@@ -159,7 +155,8 @@ def run_campaign(solvers, instances, seeds, budget, params=None, references=None
     out_dir.mkdir(parents=True)     # échoue si le dossier existe : rien n'est écrasé
 
     config = {"algorithms": list(solvers), "instances": list(instances), "seeds": seeds,
-              "budget": budget, "params": params, "references": references}
+              "budget": budget, "params": params, "references": references,
+              **(settings or {})}
     (out_dir / "config.json").write_text(_to_json(config, indent=2), encoding="utf-8")
 
     rows, total = [], len(instances) * len(solvers) * len(seeds)
@@ -226,6 +223,7 @@ def summarize(runs, references=None):
             "cpu_time_mean": ok["cpu_time"].mean(),
             "wall_time_mean": ok["wall_time"].mean(),
             "evaluations_mean": ok["evaluations"].mean(),
+            "unique_evaluations_mean": ok["unique_evaluations"].mean(),
             "evals_to_99_mean": ok["evals_to_99"].mean(),
         }
         if f_star is not None and len(ok):
@@ -255,6 +253,16 @@ def load_solvers(names):
     return solvers
 
 
+def load_references(instances, metric):
+    """f* publiés dans data/references pour cette métrique ({} s'il n'y en a pas)."""
+    references = {}
+    for name in instances:
+        path = REFERENCES_DIR / f"{name}_{metric}_fstar.json"
+        if path.is_file():
+            references.update(json.loads(path.read_text(encoding="utf-8")))
+    return references
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(prog="python -m src.benchmark",
                                 description="Campagne expérimentale")
@@ -262,7 +270,9 @@ def main(argv=None):
     p.add_argument("--instances", nargs="+", default=INSTANCES)
     p.add_argument("--runs", type=int, default=10, help="nombre de graines (0, 1, 2, ...)")
     p.add_argument("--budget", type=int, default=500, help="évaluations de f(x) par exécution")
-    p.add_argument("--references", type=Path, help='fichier JSON {"instance": f*}')
+    p.add_argument("--metric", choices=METRICS, default="accuracy", help="métrique de ScoreCV")
+    p.add_argument("--references", type=Path,
+                   help='autre fichier JSON {"instance": f*}, pour la même métrique')
     p.add_argument("--out", type=Path, help="dossier de sortie, qui ne doit pas exister")
     p.add_argument("--pilote", action="store_true",
                    help="plus petite instance et 3 graines seulement")
@@ -272,18 +282,22 @@ def main(argv=None):
     if args.pilote:
         args.instances, args.runs = INSTANCES[:1], 3
 
-    load_problem = getattr(importlib.import_module("src.problem"), "load_problem", None)
-    if load_problem is None:
-        p.exit(1, "Impossible de lancer la campagne : src/problem.py ne fournit pas encore "
-                  "load_problem(nom) (tâches M1a et M1c).\n")
     solvers = load_solvers(args.algos)
     if not solvers:
         p.exit(1, "Aucun solveur disponible.\n")
+    instances = {name: (lambda name=name: load_problem(name, metric=args.metric))
+                 for name in args.instances}
+    try:                            # données absentes : on s'arrête avant de commencer
+        for make_problem in instances.values():
+            make_problem()
+    except (FileNotFoundError, ValueError) as e:
+        p.exit(1, f"Impossible de lancer la campagne. {e}\n")
 
-    references = json.loads(args.references.read_text(encoding="utf-8")) if args.references else {}
-    instances = {name: (lambda name=name: load_problem(name)) for name in args.instances}
+    references = (json.loads(args.references.read_text(encoding="utf-8")) if args.references
+                  else load_references(args.instances, args.metric))
     _, summary = run_campaign(solvers, instances, range(args.runs), args.budget,
-                              references=references, out_dir=args.out)
+                              references=references, out_dir=args.out,
+                              settings={"metric": args.metric})
     print("\n" + summary.to_string(index=False))
 
 
